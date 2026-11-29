@@ -173,3 +173,16 @@ After line 38:
 **Second AI claim:** "Line 42 will always print 22, because `free` does not erase memory."
 
 **Correction:** the result is undefined. With glibc, the freed 20-byte chunk goes into the tcache, and glibc writes its own bookkeeping into the first 16 bytes of the chunk (a next pointer at offset 0 and a key at offset 8). `b[2]` sits at offset 8, so a normal run usually prints a garbage number. Under Valgrind, `malloc` and `free` are replaced and freed blocks are held in quarantine, so the old value 22 may still appear. The value depends on the allocator, which shows why use-after-free cannot be reasoned about by "what was there before".
+
+**Verified by a real run** (normal run, without Valgrind):
+
+```
+  a=0x55accd2626b0 b=0x55accd2626b0 a[2]=22 b[2]=22
+  after free(a): b=0x55accd2626b0 (dangling)
+  reading b[2]=-1004470144
+  wrote b[3]=1234
+```
+
+- `a` and `b` print the same address, which confirms the alias.
+- Before `free`, `b[2]` is 22. After `free`, it reads `-1004470144`: those are the allocator's tcache key bytes, not the old value. This disproves the AI claim.
+- `b[3]=1234` "works" only because the write landed in freed memory that nothing had reused yet. The program did not crash, but the behavior is still undefined.
